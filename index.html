@@ -11,7 +11,93 @@
 </head>
 <body>
   <canvas id="wallpaper" aria-label="Living ASCII Portrait Wallpaper"></canvas>
-  <script src="portrait-data.js"></script>
+
+  <nav id="portrait-ui" aria-label="Choose Portrait">
+    <div id="portrait-bar"></div>
+    <button id="ui-toggle" type="button" title="Hide / Show Selector" aria-label="Hide or show portrait selector">✕</button>
+  </nav>
+
   <script src="wallpaper.js"></script>
+  <script>
+    (() => {
+      const PORTRAITS = [
+        { id: 'ab-1', label: '1 · Magenta Saree', src: 'portraits/ab-1.js' },
+        { id: 'ab-2', label: '2 · Bandhani Solo', src: 'portraits/ab-2.js' },
+        { id: 'ab-3', label: '3 · Couple', src: 'portraits/ab-3.js' },
+        { id: 'ab-4', label: '4 · Golden Halter', src: 'portraits/ab-4.js' },
+        { id: 'ab-5', label: '5 · Sunlit Smile', src: 'portraits/ab-5.js' },
+        { id: 'ab-6', label: '6 · Navy Lehenga', src: 'portraits/ab-6.js' },
+      ];
+
+      const bar = document.getElementById('portrait-bar');
+      const ui = document.getElementById('portrait-ui');
+      const toggleBtn = document.getElementById('ui-toggle');
+      const cache = new Map();
+      const buttons = new Map();
+      let activeId = null;
+
+      function loadScript(src) {
+        return new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = src;
+          s.onload = () => {
+            s.remove();
+            resolve(window.PORTRAIT_DATA);
+          };
+          s.onerror = () => {
+            s.remove();
+            reject(new Error('Failed to load ' + src));
+          };
+          document.body.appendChild(s);
+        });
+      }
+
+      async function selectPortrait(id) {
+        const entry = PORTRAITS.find((p) => p.id === id) || PORTRAITS[0];
+        if (!entry) return;
+        activeId = entry.id;
+        buttons.forEach((btn, key) => {
+          const on = key === activeId;
+          btn.classList.toggle('active', on);
+          if (on) btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+        });
+
+        let data = cache.get(entry.id);
+        if (!data) {
+          data = await loadScript(entry.src);
+          cache.set(entry.id, data);
+        }
+        if (activeId === entry.id && data && window.initPortraitWallpaper) {
+          window.initPortraitWallpaper(data);
+        }
+      }
+
+      for (const item of PORTRAITS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'p-btn';
+        btn.textContent = item.label;
+        btn.addEventListener('click', () => selectPortrait(item.id));
+        bar.appendChild(btn);
+        buttons.set(item.id, btn);
+      }
+
+      toggleBtn.addEventListener('click', () => {
+        const collapsed = ui.classList.toggle('collapsed');
+        toggleBtn.textContent = collapsed ? '☰' : '✕';
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key >= '1' && e.key <= String(PORTRAITS.length)) {
+          const pick = PORTRAITS[Number(e.key) - 1];
+          if (pick) selectPortrait(pick.id);
+        }
+      });
+
+      const params = new URLSearchParams(window.location.search);
+      const initial = params.get('p') || 'ab-1';
+      selectPortrait(initial);
+    })();
+  </script>
 </body>
 </html>

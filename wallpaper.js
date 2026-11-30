@@ -1,11 +1,18 @@
 (() => {
   'use strict';
 
-  const DATA = window.PORTRAIT_DATA;
-  if (!DATA || !DATA.cells) {
-    console.error('Portrait data missing.');
-    return;
-  }
+  let activeCleanup = null;
+
+  function startPortrait(DATA) {
+    if (!DATA || !DATA.cells) {
+      console.error('Portrait data missing.');
+      return;
+    }
+    if (activeCleanup) {
+      activeCleanup();
+      activeCleanup = null;
+    }
+    window.PORTRAIT_DATA = DATA;
 
   // Region identifiers matching portrait-data.js
   const R_HAIR  = 1;
@@ -31,6 +38,8 @@
   const FACE_CY = DATA.faceCenter[1] * SRC_H;
   const EYE_MID_X = ((DATA.eyes.left.cx + DATA.eyes.right.cx) * 0.5) * SRC_W;
   const EYE_MID_Y = ((DATA.eyes.left.cy + DATA.eyes.right.cy) * 0.5) * SRC_H;
+  const EYE_SPAN_PX = Math.abs(DATA.eyes.right.cx - DATA.eyes.left.cx) * SRC_W;
+  const IS_COUPLE = EYE_SPAN_PX > 110;
 
   // Timeline constants (seconds)
   const PHASE1_END = 5.0;     // 0–5s: top-to-bottom portrait materialization
@@ -309,9 +318,10 @@
       const zp = smootherstep(REVEAL_END, ZOOM_END, elapsed);
       this.zoomProgress = zp;
 
-      // Target close-up framing: tighten width slightly on portrait mobile so face & eyes fill the narrow screen crisply
-      const desiredCloseHeight = isCompactViewport ? 310 : 325;
-      const desiredCloseWidth  = isCompactViewport ? 345 : 465;
+      // Target close-up framing: tighten width slightly on portrait mobile so face & eyes fill narrow screen crisply,
+      // and keep both faces comfortably in frame for couple portraits
+      const desiredCloseHeight = isCompactViewport ? (IS_COUPLE ? 340 : 310) : (IS_COUPLE ? 345 : 325);
+      const desiredCloseWidth  = isCompactViewport ? (IS_COUPLE ? 385 : 345) : (IS_COUPLE ? 500 : 465);
       const closeScale = Math.min(vh / desiredCloseHeight, vw / desiredCloseWidth);
       const targetScale = Math.max(this.baseScale * (isCompactViewport ? 1.38 : 1.48), Math.min(this.baseScale * 2.15, closeScale));
 
@@ -322,7 +332,7 @@
       const breathPanY = postZoom * (Math.cos((elapsed - ZOOM_END) * 0.29) * (isCompactViewport ? 2.2 : 3.0));
 
       // Focus point in portrait coordinates: eyes/nose/smile slightly centered
-      const focusX = FACE_CX - (isCompactViewport ? 4 : 14) + breathPanX;
+      const focusX = FACE_CX - (IS_COUPLE ? 0 : (isCompactViewport ? 4 : 14)) + breathPanX;
       const focusY = FACE_CY + (isCompactViewport ? 4 : 6) + breathPanY;
 
       const curScale = this.baseScale + (targetScale - this.baseScale) * zp;
@@ -675,8 +685,16 @@
     }
   };
 
-  window.addEventListener('pointermove', (e) => cursor.onMove(e.clientX, e.clientY), { passive: true });
+  const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const sigOpt = ac ? { passive: true, signal: ac.signal } : { passive: true };
+  const sigSimple = ac ? { signal: ac.signal } : undefined;
+
+  window.addEventListener('pointermove', (e) => {
+    if (e.target && e.target.closest && e.target.closest('#portrait-ui')) return;
+    cursor.onMove(e.clientX, e.clientY);
+  }, sigOpt);
   window.addEventListener('pointerdown', (e) => {
+    if (e.target && e.target.closest && e.target.closest('#portrait-ui')) return;
     cursor.onMove(e.clientX, e.clientY);
     if (ripples.length >= MAX_RIPPLES) ripples.shift();
     ripples.push({
@@ -688,29 +706,34 @@
       age: 0,
       life: 1.1,
     });
-  }, { passive: true });
+  }, sigOpt);
   window.addEventListener('pointerup', (e) => {
     if (e.pointerType === 'touch') cursor.onLeave();
-  }, { passive: true });
-  window.addEventListener('pointercancel', () => cursor.onLeave(), { passive: true });
-  window.addEventListener('pointerleave', () => cursor.onLeave(), { passive: true });
-  window.addEventListener('blur', () => cursor.onLeave(), { passive: true });
+  }, sigOpt);
+  window.addEventListener('pointercancel', () => cursor.onLeave(), sigOpt);
+  window.addEventListener('pointerleave', () => cursor.onLeave(), sigOpt);
+  window.addEventListener('blur', () => cursor.onLeave(), sigOpt);
 
   // =========================================================================
   // MAIN SIMULATION & RENDER LOOP (60 FPS)
   // =========================================================================
   camera.resize();
-  window.addEventListener('resize', () => camera.resize());
-  window.addEventListener('orientationchange', () => setTimeout(() => camera.resize(), 120));
+  const onResize = () => camera.resize();
+  const onOrient = () => setTimeout(() => camera.resize(), 120);
+  window.addEventListener('resize', onResize, sigSimple);
+  window.addEventListener('orientationchange', onOrient, sigSimple);
   if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', () => camera.resize());
+    window.visualViewport.addEventListener('resize', onResize, sigSimple);
   }
 
   let startTime = performance.now();
   let lastTime = startTime;
   let manualElapsed = null;
+  let rafId = 0;
+  let stopped = false;
 
   function renderFrame(now) {
+    if (stopped) return;
     const rawDt = (now - lastTime) * 0.001;
     const dt = clamp(rawDt, 0.001, 0.05);
     lastTime = now;
@@ -1204,7 +1227,9 @@
       ctx.restore();
     }
 
-    requestAnimationFrame(renderFrame);
+    if (!stopped) {
+      rafId = requestAnimationFrame(renderFrame);
+    }
   }
 
   // Non-intrusive inspection hook (invisible to users, useful for automated frame verification)
@@ -1240,5 +1265,17 @@
     cursor.onMove(cx, cy);
   }
 
-  requestAnimationFrame(renderFrame);
+  activeCleanup = () => {
+    stopped = true;
+    if (rafId) cancelAnimationFrame(rafId);
+    if (ac) ac.abort();
+  };
+
+  rafId = requestAnimationFrame(renderFrame);
+  }
+
+  window.initPortraitWallpaper = startPortrait;
+  if (window.PORTRAIT_DATA && window.PORTRAIT_DATA.cells) {
+    startPortrait(window.PORTRAIT_DATA);
+  }
 })();
