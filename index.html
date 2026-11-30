@@ -21,12 +21,9 @@
   <script>
     (() => {
       const PORTRAITS = [
-        { id: 'ab-1', label: '1 · Magenta Saree', src: 'portraits/ab-1.js' },
-        { id: 'ab-2', label: '2 · Bandhani Solo', src: 'portraits/ab-2.js' },
-        { id: 'ab-3', label: '3 · Couple', src: 'portraits/ab-3.js' },
-        { id: 'ab-4', label: '4 · Golden Halter', src: 'portraits/ab-4.js' },
-        { id: 'ab-5', label: '5 · Sunlit Smile', src: 'portraits/ab-5.js' },
-        { id: 'ab-6', label: '6 · Navy Lehenga', src: 'portraits/ab-6.js' },
+        { id: 'ab-1', label: '1', src: 'portraits/ab-1.js' },
+        { id: 'ab-5', label: '2', src: 'portraits/ab-5.js' },
+        { id: 'ab-4', label: '3', src: 'portraits/ab-4.js' },
       ];
 
       const bar = document.getElementById('portrait-bar');
@@ -92,9 +89,7 @@
           const pick = PORTRAITS[Number(e.key) - 1];
           if (pick) selectPortrait(pick.id);
         }
-      });
-
-      const params = new URLSearchParams(window.location.search);
+      });      const params = new URLSearchParams(window.location.search);
       const initial = params.get('p') || 'ab-1';
       selectPortrait(initial);
     })();
